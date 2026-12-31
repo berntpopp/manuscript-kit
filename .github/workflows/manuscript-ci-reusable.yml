@@ -1,0 +1,94 @@
+name: Reusable 4-Gate Manuscript CI
+
+on:
+  workflow_call:
+    inputs:
+      quarto-version:
+        type: string
+        default: "1.8.26"
+      render-smoke:
+        type: boolean
+        default: true
+      online-refs:
+        type: boolean
+        default: false
+      strict-prose:
+        type: boolean
+        default: false
+      strict-bundles:
+        type: boolean
+        default: false
+    secrets:
+      MANUSCRIPT_KIT_DEPLOY_KEY:
+        description: "1-repo read-only SSH deploy key for private berntpopp/manuscript-kit"
+        required: false
+      MANUSCRIPT_KIT_TOKEN:
+        description: "Optional read-only token for private berntpopp/manuscript-kit"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Configure read-only access to private manuscript-kit
+        env:
+          MSKIT_DEPLOY_KEY: ${{ secrets.MANUSCRIPT_KIT_DEPLOY_KEY }}
+          MSKIT_TOKEN: ${{ secrets.MANUSCRIPT_KIT_TOKEN }}
+        run: |
+          if [ -n "$MSKIT_DEPLOY_KEY" ]; then
+            mkdir -p ~/.ssh
+            printf '%s\n' "$MSKIT_DEPLOY_KEY" > ~/.ssh/mskit_ro
+            chmod 600 ~/.ssh/mskit_ro
+            ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+            git config --global core.sshCommand "ssh -i ~/.ssh/mskit_ro -o IdentitiesOnly=yes"
+            git config --global url."ssh://git@github.com/berntpopp/manuscript-kit.git".insteadOf "https://github.com/berntpopp/manuscript-kit.git"
+          elif [ -n "$MSKIT_TOKEN" ]; then
+            git config --global url."https://x-access-token:${MSKIT_TOKEN}@github.com/berntpopp/manuscript-kit.git".insteadOf "https://github.com/berntpopp/manuscript-kit.git"
+          fi
+
+      - name: Install manuscript environment
+        run: uv sync --locked --extra dev || uv sync --extra dev
+
+      - name: Run Verification Gates (Gate 0 Bundles -> Vars -> Claims -> Refs -> Hygiene -> Prose)
+        run: |
+          ARGS=""
+          if [ "${{ inputs.online-refs }}" = "true" ]; then ARGS="$ARGS --online-refs"; fi
+          if [ "${{ inputs.strict-prose }}" = "true" ]; then ARGS="$ARGS --strict"; fi
+          if [ "${{ inputs.strict-bundles }}" = "true" ]; then ARGS="$ARGS --strict-bundles"; fi
+          uv run mskit check $ARGS
+          uv run pytest -q
+
+  render-smoke:
+    if: ${{ inputs.render-smoke }}
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: quarto-dev/quarto-actions/setup@v2
+        with:
+          version: ${{ inputs.quarto-version }}
+
+      - name: Quarto HTML & DOCX Render Smoke Test
+        run: |
+          cd manuscript
+          quarto render manuscript.qmd --to html
+          quarto render manuscript.qmd --to docx
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rendered-manuscript
+          path: rendered/main/

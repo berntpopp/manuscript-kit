@@ -1,0 +1,10 @@
+# styles/BerntBioinfo/EmDash.yml
+extends: existence
+message: "Em dash detected ('%s'). Bernt's sole first/last pre-2023 corpus (25,163w) contains 0 em dashes (4 across 72,540w); use commas, parentheses, or a colon."
+level: error
+nonword: true
+tokens:
+  - '—'
+  - '(?<=\S)---(?=\S)'
+  - ' --- '
+  - ' -- '

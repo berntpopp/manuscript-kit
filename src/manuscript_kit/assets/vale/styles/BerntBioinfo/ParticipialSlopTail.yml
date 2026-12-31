@@ -1,0 +1,10 @@
+# styles/BerntBioinfo/ParticipialSlopTail.yml
+# Targets promotional/consequence tails (0.00% in Bernt's 8 pre-2023 first-author papers; 0.03% across all 16)
+# while exempting functional molecular/evidential participles ('including', 'indicating', 'confirming', 'truncating').
+extends: existence
+message: "AI promotional/consequence participial tail ('%s'). Cut the tail or promote the consequence to its own finite sentence."
+level: error
+ignorecase: true
+nonword: true
+tokens:
+  - ',\s+(?:(?:thereby|thus|further|effectively|ultimately)\s+)?(?:highlighting|underscoring|showcasing|bolstering|emphasizing|emphasising|illustrating|paving|fostering|cementing|unlocking|facilitating|enabling|ensuring|offering|providing|reinforcing|enhancing|strengthening|bridging|illuminating|streamlining)\b[^;!?]{3,160}[.!?]'

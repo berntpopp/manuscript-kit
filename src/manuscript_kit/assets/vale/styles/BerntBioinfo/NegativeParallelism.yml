@@ -1,0 +1,10 @@
+# styles/BerntBioinfo/NegativeParallelism.yml
+extends: existence
+message: "AI contrastive formula ('%s'). State directly what the method or finding does."
+level: error
+ignorecase: true
+nonword: true
+tokens:
+  - '\bnot (?:merely|just|simply) [^.;:!?]{3,85},\s*but (?:also |rather )?'
+  - '\bit[''’]?s not just [^.;:!?]{3,60};\s*it[''’]?s\b'
+  - '\bmore than just a\b'

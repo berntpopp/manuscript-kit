@@ -1,0 +1,90 @@
+name: Reusable Weekly Literature & Retraction Watch (Tier 2)
+
+# Read-only weekly Monday cron: runs `mskit refs audit --online` (Crossref + Retraction Watch)
+# and updates ONE pinned Digest Issue — zero PR spam, zero LLM tokens required.
+
+on:
+  workflow_call:
+    inputs:
+      issue-title:
+        type: string
+        default: "Weekly Literature & Retraction Watch Digest"
+    secrets:
+      MANUSCRIPT_KIT_DEPLOY_KEY:
+        description: "1-repo read-only SSH deploy key for private berntpopp/manuscript-kit"
+        required: false
+      MANUSCRIPT_KIT_TOKEN:
+        description: "Optional read-only token for private berntpopp/manuscript-kit"
+        required: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  lit-watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Configure read-only access to private manuscript-kit
+        env:
+          MSKIT_DEPLOY_KEY: ${{ secrets.MANUSCRIPT_KIT_DEPLOY_KEY }}
+          MSKIT_TOKEN: ${{ secrets.MANUSCRIPT_KIT_TOKEN }}
+        run: |
+          if [ -n "$MSKIT_DEPLOY_KEY" ]; then
+            mkdir -p ~/.ssh
+            printf '%s\n' "$MSKIT_DEPLOY_KEY" > ~/.ssh/mskit_ro
+            chmod 600 ~/.ssh/mskit_ro
+            ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+            git config --global core.sshCommand "ssh -i ~/.ssh/mskit_ro -o IdentitiesOnly=yes"
+            git config --global url."ssh://git@github.com/berntpopp/manuscript-kit.git".insteadOf "https://github.com/berntpopp/manuscript-kit.git"
+          elif [ -n "$MSKIT_TOKEN" ]; then
+            git config --global url."https://x-access-token:${MSKIT_TOKEN}@github.com/berntpopp/manuscript-kit.git".insteadOf "https://github.com/berntpopp/manuscript-kit.git"
+          fi
+
+      - name: Run online Crossref & Retraction Watch audit
+        id: audit
+        run: |
+          uv sync --locked || uv sync
+          set +e
+          OUTPUT="$(uv run mskit refs audit --online 2>&1)"
+          CODE=$?
+          set -e
+          {
+            echo "exit_code=$CODE"
+            echo "report<<EOF"
+            echo "$OUTPUT"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Update single pinned Digest Issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_TITLE: ${{ inputs.issue-title }}
+          AUDIT_EXIT: ${{ steps.audit.outputs.exit_code }}
+          AUDIT_REPORT: ${{ steps.audit.outputs.report }}
+        run: |
+          TODAY="$(date -u +%Y-%m-%d)"
+          STATUS="PASS"
+          if [ "$AUDIT_EXIT" != "0" ]; then STATUS="ACTION REQUIRED"; fi
+          BODY_FILE="$(mktemp)"
+          {
+            printf '## %s (%s) — **%s**\n\n' "$ISSUE_TITLE" "$TODAY" "$STATUS"
+            printf '```text\n%s\n```\n\n' "$AUDIT_REPORT"
+            printf '*Generated automatically by `mskit refs audit --online` (Tier 2 weekly watch).*\n'
+          } > "$BODY_FILE"
+
+          EXISTING="$(gh issue list --state open --search "in:title \"${ISSUE_TITLE}\"" --json number --jq '.[0].number // empty')"
+          if [ -n "$EXISTING" ]; then
+            gh issue edit "$EXISTING" --body-file "$BODY_FILE"
+          else
+            gh issue create --title "$ISSUE_TITLE" --body-file "$BODY_FILE"
+          fi
+          rm -f "$BODY_FILE"

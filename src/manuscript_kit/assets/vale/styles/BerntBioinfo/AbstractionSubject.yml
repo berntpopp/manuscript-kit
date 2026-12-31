@@ -1,0 +1,9 @@
+# styles/BerntBioinfo/AbstractionSubject.yml
+extends: existence
+message: "Anaphoric shell-noun commentary ('%s'). Name the concrete component or variable and state its effect."
+level: warning
+ignorecase: true
+nonword: true
+tokens:
+  - '\b(?:This|That) (?:interplay|duality|asymmetry|synergy|alignment|tension|paradigm|tapestry) (?:highlights|underscores|demonstrates|illustrates|is|drives|explains|reflects)\b'
+  - '\b(?:These|Those) (?:interplays|dualities|asymmetries|synergies|alignments|tensions|paradigms|tapestries) (?:highlight|underscore|demonstrate|illustrate|are|drive|explain|reflect)\b'

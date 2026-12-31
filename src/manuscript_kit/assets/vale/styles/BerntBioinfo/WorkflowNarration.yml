@@ -1,0 +1,18 @@
+# styles/BerntBioinfo/WorkflowNarration.yml
+# Enforces publication-surface hygiene (zero internal repo/script/model narration in prose)
+extends: existence
+message: "Internal repository/agent narration leaked into publication prose ('%s'). Report the scientific method or consequence instead."
+level: error
+ignorecase: true
+nonword: true
+tokens:
+  - '\b_variables\.yml\b'
+  - '\bmanuscript_results\.yml\b'
+  - '\b(?:AGENTS|CLAUDE|GEMINI)\.md\b'
+  - '\b[A-Za-z0-9_-]+\.qmd\b'
+  - '\b(?:scripts|prompts)/[A-Za-z0-9_./-]+\b'
+  - '\b(?:claude|gemini|gpt|o[134])-[0-9a-z._-]+\b'
+  - '\bcommit hash(?:es)?\b'
+  - '\bproduction artifacts?\b'
+  - '\bpinned submodules?\b'
+  - '\bour audit scripts?\b'

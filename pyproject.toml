@@ -1,0 +1,78 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "manuscript-kit"
+version = "0.3.5"
+description = "Verifier-backed scientific manuscript toolkit: Quarto Lua extension, BioBlueprint claims engine, calibrated Prose CI, Zotero/citation pipelines, OOXML co-author review extraction, and agent-first journal presets."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [
+  { name = "Bernt Popp", email = "bernt.popp.md@gmail.com" },
+]
+keywords = ["quarto", "scientific-writing", "bioinformatics", "reproducibility", "zotero", "prose-ci", "bioblueprint"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
+dependencies = [
+  "PyYAML>=6.0.1",
+  "requests>=2.31.0",
+]
+
+[project.optional-dependencies]
+zotero = [
+  "pyzotero>=1.8.0",
+  "bibtexparser>=1.4.0,<2.0",
+  "python-dotenv>=1.0.0",
+]
+pdf = [
+  "pymupdf>=1.24.0",
+]
+all = [
+  "manuscript-kit[zotero,pdf]",
+]
+dev = [
+  "pytest>=8.3.0",
+  "ruff>=0.8.0",
+  "mypy>=1.13.0",
+  "types-PyYAML>=6.0.12",
+  "types-requests>=2.31.0",
+]
+
+[project.scripts]
+mskit = "manuscript_kit.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/berntpopp/manuscript-kit"
+Repository = "https://github.com/berntpopp/manuscript-kit"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/manuscript_kit"]
+include = [
+  "src/manuscript_kit/assets/**/*",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unused_ignores = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

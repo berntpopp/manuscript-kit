@@ -1,0 +1,110 @@
+% -----------------------
+% Custom Title Block with authblk
+% -----------------------
+% Formats authors with numbered superscript affiliations using authblk package
+% Author1^1, Author2^1,2, Author3^2,*
+% ^1 Affiliation One
+% ^2 Affiliation Two
+% * Corresponding author
+
+$if(biblatex)$
+% ----------
+% BibLaTeX
+% ----------
+$if(biblatex-chicago)$
+\usepackage[$if(biblio-style)$$biblio-style$,$endif$$for(biblatexoptions)$$biblatexoptions$$sep$,$endfor$]{biblatex-chicago}
+$else$
+\usepackage[$if(biblio-style)$style=$biblio-style$,$endif$$for(biblatexoptions)$$biblatexoptions$$sep$,$endfor$]{biblatex}
+$endif$
+
+\setlength\bibitemsep{0pt}
+\renewcommand*{\bibfont}{\footnotesize}
+\setlength\bibhang{\parindent}
+
+\renewbibmacro{in:}{%
+  \ifentrytype{article}{}{%
+  \printtext{\bibstring{}\intitlepunct}}}
+
+\addbibresource{$bibliography$}
+$endif$
+
+% ----------------------
+% Title block elements
+% ----------------------
+\usepackage{orcidlink}
+\usepackage{authblk}
+
+% Configure authblk - left aligned
+\renewcommand\Authfont{\normalsize\raggedright}
+\renewcommand\Affilfont{\small\raggedright}
+\renewcommand\Authsep{, }
+\renewcommand\Authand{, }
+\renewcommand\Authands{, }
+\setlength{\affilsep}{0.5em}
+
+% Left-aligned, compact title block (no line numbers, no forced page break)
+\makeatletter
+\renewcommand{\maketitle}{%
+  \nolinenumbers
+  \begin{flushleft}
+    {\LARGE\bfseries \@title \par}
+    \vskip 1em
+    {\normalsize \@author \par}
+  \end{flushleft}
+$if(wordcount_total)$
+  \vskip 1em
+  \begin{flushleft}
+    \small\textbf{Word Count:} Abstract: $wordcount_abstract$ | Introduction: $wordcount_introduction$ | Methods: $wordcount_methods$ | Results: $wordcount_results$ | Discussion: $wordcount_discussion$ | \textbf{Total main text: $wordcount_total$ words}
+  \end{flushleft}
+$endif$
+  \vskip 1em
+  % a document that defines \gfnolinenumbers (the supplement) stays without line numbers
+  \ifdefined\gfnolinenumbers\else\linenumbers\fi
+}
+\makeatother
+
+$if(title)$
+\title{$title$$if(thanks)$\thanks{$thanks$}$endif$}
+$endif$
+
+$if(subtitle)$
+\usepackage{etoolbox}
+\makeatletter
+\providecommand{\subtitle}[1]{%
+  \apptocmd{\@title}{\par {\vskip 0.25em \large #1 \par}}{}{}
+}
+\makeatother
+\subtitle{$subtitle$}
+$endif$
+
+% Authors with authblk - each author gets \author[affil_nums]{Name}
+% Equal contribution (#) and corresponding (*) symbols added directly to name
+$for(by-author)$
+\author[$for(it.affiliations)$$it.number$$sep$,$endfor$$if(it.attributes.corresponding)$,*$endif$]{$it.name.literal$$if(it.orcid)$~\orcidlink{$it.orcid$}$endif$$if(it.attributes.equal-contributor)$\textsuperscript{,\#}$endif$$if(it.attributes.cofirst)$\textsuperscript{,*}$endif$}
+$endfor$
+
+% Affiliations with authblk
+$for(by-affiliation)$
+\affil[$it.number$]{$it.name$, $it.city$, $it.country$}
+$endfor$
+
+% Corresponding author note(s), one line per corresponding author
+% (appended to author block to avoid authblk numbering issues with @ in emails)
+\makeatletter
+\g@addto@macro\@author{%
+  \par\vspace{0.5em}%
+  {\small%
+    $for(by-author)$$if(it.attributes.corresponding)$\textsuperscript{*}Corresponding author: $it.email$\par$endif$$endfor$%
+  }%
+}
+\makeatother
+
+\date{}
+
+% Typeset URLs in the same font
+\usepackage{url}
+\urlstyle{same}
+
+% ---------------------------
+% END Title Block
+% ---------------------------

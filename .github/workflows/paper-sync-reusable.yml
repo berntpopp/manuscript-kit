@@ -1,0 +1,218 @@
+name: Reusable Cloud Paper-Sync (Tier 0 Deterministic + Optional Tier 1 Bounded Draft)
+
+# Aligned to berntpopp/credential-architecture (1Password-first 4-vault taxonomy):
+# - Stage A (Deterministic Pre-Fetch, NO LLM): fetches results-bundle/v1 + runs Zotero RO sync
+#   via 1Password Service Account scoped ONLY to `Agent-Dev` inside a GitHub Protected Environment.
+# - Stage C (Deterministic Verifier & PR Push, NO LLM): enforces protected-path guard, runs
+#   `mskit check`, and pushes ONE rolling draft PR (`bot/paper-sync`) using a 1-hour single-repo
+#   GitHub App token (omitting `workflows` & `administration`). Never auto-merges.
+
+on:
+  workflow_call:
+    inputs:
+      environment-name:
+        type: string
+        default: "manuscript-agent"
+      sync-zotero:
+        type: boolean
+        default: false
+      use-github-app:
+        type: boolean
+        default: false
+      branch-name:
+        type: string
+        default: "bot/paper-sync"
+    secrets:
+      OP_SERVICE_ACCOUNT_TOKEN:
+        description: "1Password Read-Only Service Account scoped STRICTLY to Agent-Dev vault"
+        required: false
+      AGENT_APP_ID:
+        description: "Scoped single-repo GitHub App ID (<owner>-agent-dev, no workflows:write)"
+        required: false
+      AGENT_APP_PRIVATE_KEY:
+        description: "Scoped single-repo GitHub App PEM"
+        required: false
+      MANUSCRIPT_KIT_DEPLOY_KEY:
+        description: "1-repo read-only SSH deploy key for private berntpopp/manuscript-kit"
+        required: false
+      MANUSCRIPT_KIT_TOKEN:
+        description: "Optional read-only token for private berntpopp/manuscript-kit"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paper-sync-${{ github.repository }}
+  cancel-in-progress: true
+
+jobs:
+  stage-a-deterministic-sync:
+    name: "Stage A: Deterministic Bundle & Zotero Sync (No LLM)"
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment-name }}
+    outputs:
+      has_changes: ${{ steps.diff.outputs.has_changes }}
+      claims_summary: ${{ steps.claims.outputs.summary }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Configure read-only access to private manuscript-kit
+        env:
+          MSKIT_DEPLOY_KEY: ${{ secrets.MANUSCRIPT_KIT_DEPLOY_KEY }}
+          MSKIT_TOKEN: ${{ secrets.MANUSCRIPT_KIT_TOKEN }}
+        run: |
+          if [ -n "$MSKIT_DEPLOY_KEY" ]; then
+            mkdir -p ~/.ssh
+            printf '%s\n' "$MSKIT_DEPLOY_KEY" > ~/.ssh/mskit_ro
+            chmod 600 ~/.ssh/mskit_ro
+            ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+            git config --global core.sshCommand "ssh -i ~/.ssh/mskit_ro -o IdentitiesOnly=yes"
+            git config --global url."ssh://git@github.com/berntpopp/manuscript-kit.git".insteadOf "https://github.com/berntpopp/manuscript-kit.git"
+          elif [ -n "$MSKIT_TOKEN" ]; then
+            git config --global url."https://x-access-token:${MSKIT_TOKEN}@github.com/berntpopp/manuscript-kit.git".insteadOf "https://github.com/berntpopp/manuscript-kit.git"
+          fi
+
+      - name: Install manuscript-kit environment
+        run: uv sync --locked || uv sync
+
+      - name: Fetch declared results-bundle/v1 packages (if configured)
+        run: |
+          if grep -q '^\[\[bundles\]\]' manuscript-kit.toml 2>/dev/null; then
+            uv run mskit bundle fetch
+            uv run mskit vars generate --from-bundles
+          fi
+
+      - name: Load Read-Only Zotero key from 1Password Agent-Dev vault
+        if: ${{ inputs.sync-zotero }}
+        uses: 1password/load-secrets-action@v2
+        with:
+          export-env: true
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          ZOTERO_API_KEY: op://Agent-Dev/Zotero-ReadOnly/api_key
+
+      - name: Export Zotero BibTeX (Stage A only — key dropped at job boundary)
+        if: ${{ inputs.sync-zotero }}
+        run: uv run mskit zotero export
+
+      - name: Evaluate BioBlueprint Claims DAG
+        id: claims
+        run: |
+          OUT="$(uv run mskit claims check || true)"
+          echo "$OUT"
+          SUMMARY="$(echo "$OUT" | tail -n 1)"
+          echo "summary=$SUMMARY" >> "$GITHUB_OUTPUT"
+
+      - name: Produce Stage A patch artifact
+        id: diff
+        run: |
+          git add -N data/bundles/ bundle.lock.json manuscript/_variables.yml docs/variables_index.md bibliography/ 2>/dev/null || true
+          git diff -- data/bundles/ bundle.lock.json manuscript/_variables.yml docs/variables_index.md bibliography/ > stage-a.patch
+          if [ -s stage-a.patch ]; then
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: steps.diff.outputs.has_changes == 'true'
+        with:
+          name: stage-a-patch
+          path: stage-a.patch
+          retention-days: 3
+
+  stage-c-verify-and-pr:
+    name: "Stage C: Verify Gates & Open Rolling Draft PR (No LLM)"
+    needs: [stage-a-deterministic-sync]
+    if: needs.stage-a-deterministic-sync.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment-name }}
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Mint 1-hour single-repo GitHub App token (recommended so PR triggers CI)
+        id: app-token
+        if: ${{ inputs.use-github-app }}
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.AGENT_APP_ID }}
+          private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage-a-patch
+
+      - name: Apply Stage A patch & enforce protected-path guard
+        run: |
+          git apply stage-a.patch
+          rm -f stage-a.patch
+          if git status --porcelain | grep -E '^\s*[AMDR?]+\s+(\.github/|blueprint/claims\.yaml)'; then
+            echo "::error::Automated paper-sync cannot modify .github/ or blueprint/claims.yaml"
+            exit 1
+          fi
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Configure read-only access to private manuscript-kit
+        env:
+          MSKIT_DEPLOY_KEY: ${{ secrets.MANUSCRIPT_KIT_DEPLOY_KEY }}
+          MSKIT_TOKEN: ${{ secrets.MANUSCRIPT_KIT_TOKEN }}
+        run: |
+          if [ -n "$MSKIT_DEPLOY_KEY" ]; then
+            mkdir -p ~/.ssh
+            printf '%s\n' "$MSKIT_DEPLOY_KEY" > ~/.ssh/mskit_ro
+            chmod 600 ~/.ssh/mskit_ro
+            ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+            git config --global core.sshCommand "ssh -i ~/.ssh/mskit_ro -o IdentitiesOnly=yes"
+            git config --global url."ssh://git@github.com/berntpopp/manuscript-kit.git".insteadOf "https://github.com/berntpopp/manuscript-kit.git"
+          elif [ -n "$MSKIT_TOKEN" ]; then
+            git config --global url."https://x-access-token:${MSKIT_TOKEN}@github.com/berntpopp/manuscript-kit.git".insteadOf "https://github.com/berntpopp/manuscript-kit.git"
+          fi
+
+      - name: Run full verification gates (Gate 0-3)
+        run: |
+          uv sync --locked || uv sync
+          uv run mskit check
+
+      - name: Push rolling branch & open/update draft PR (never auto-merges)
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ inputs.branch-name }}
+          CLAIMS_SUMMARY: ${{ needs.stage-a-deterministic-sync.outputs.claims_summary }}
+        run: |
+          git config user.name "manuscript-agent[bot]"
+          git config user.email "manuscript-agent[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add data/bundles/ bundle.lock.json manuscript/_variables.yml docs/variables_index.md bibliography/ 2>/dev/null || true
+          git commit -m "chore(paper-sync): update sealed results-bundle/v1 & variables"
+          git push --force-with-lease origin "$BRANCH"
+
+          BODY_FILE="$(mktemp)"
+          {
+            printf 'Automated **Tier 0** deterministic manuscript sync (zero LLM edits).\n\n'
+            printf -- '- **BioBlueprint Status:** `%s`\n' "$CLAIMS_SUMMARY"
+            printf -- '- **Verification:** Passed `mskit check` (Gate 0 bundles + vars + claims + refs + hygiene + prose).\n'
+            printf -- '- **Policy:** Human review & merge required.\n'
+          } > "$BODY_FILE"
+
+          if gh pr view "$BRANCH" >/dev/null 2>&1; then
+            gh pr edit "$BRANCH" --body-file "$BODY_FILE"
+          else
+            gh pr create --draft --head "$BRANCH" --title "chore(paper-sync): update results bundle & variables" --body-file "$BODY_FILE"
+          fi
+          rm -f "$BODY_FILE"

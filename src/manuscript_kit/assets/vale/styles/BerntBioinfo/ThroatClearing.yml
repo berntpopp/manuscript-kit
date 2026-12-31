@@ -1,0 +1,12 @@
+# styles/BerntBioinfo/ThroatClearing.yml
+extends: existence
+message: "Metadiscourse / throat-clearing signpost ('%s'). Delete the signpost and lead with the subject or evidence."
+level: error
+ignorecase: false
+nonword: true
+tokens:
+  - '(?:^|[.!?]["''”)]?\s+)(?:Crucially|Importantly|Notably|Remarkably|Strikingly|Intriguingly|Undoubtedly|Compellingly),'
+  - '\b[Ii]t is (?:important|worth|crucial|interesting|essential) to (?:note|mention|emphasize|highlight|recognize) that\b'
+  - '\b[Ii]t (?:should|must) be (?:noted|emphasized|pointed out|stressed) that\b'
+  - '\b[Aa]t its core,'
+  - '\b[Ii]n today[''’]s rapidly evolving\b'
